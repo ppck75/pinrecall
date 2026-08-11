@@ -458,6 +458,37 @@ label {
   gap: 10px;
 }
 
+.wrong-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.wrong-check {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  background: white;
+  color: var(--green);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wrong-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0 8px 0 0;
+  accent-color: var(--green);
+}
+
+.active-filter {
+  box-shadow: 0 0 0 3px rgba(23, 107, 91, 0.22);
+}
+
 .quiz-list {
   display: grid;
   gap: 8px;
@@ -475,6 +506,21 @@ label {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fffaf1;
+}
+
+.quiz-list li span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.wrong-badge {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #fbe8e6;
+  color: var(--red);
+  font-size: 0.82rem;
+  font-weight: 900;
 }
 
 .quiz-list button {
@@ -748,6 +794,11 @@ label {
   .table-pager {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .wrong-actions {
+    width: 100%;
+    margin-left: 0;
   }
 
   .table-actions button,

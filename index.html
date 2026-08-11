@@ -79,6 +79,13 @@
             <button id="show-answer-btn" type="button">정답 보기</button>
             <button id="prev-btn" type="button">이전</button>
             <button id="next-btn" type="button">다음</button>
+            <div class="wrong-actions">
+              <label class="wrong-check">
+                <input id="wrong-quiz-checkbox" type="checkbox" />
+                <span>오답 체크</span>
+              </label>
+              <button id="wrong-only-btn" type="button" aria-pressed="false">오답 모아보기</button>
+            </div>
           </div>
         </div>
 
@@ -177,13 +184,13 @@
           <p>작업공간을 토익, 학교 메모처럼 나누고 각 작업공간 안에서 <strong>칠판 추가</strong>를 눌러 칠판을 넘기며 정리합니다.</p>
 
           <h2>✅ 3. 퀴즈 카드</h2>
-          <p>문제와 정답을 등록한 뒤 정답 보기, 이전, 다음, 셔플을 사용해 단어장이나 오답노트처럼 테스트합니다. 추가한 퀴즈 목록은 20개 단위로 페이지가 나뉩니다.</p>
+          <p>문제와 정답을 등록한 뒤 정답 보기, 이전, 다음, 셔플을 사용해 단어장이나 오답노트처럼 테스트합니다. 다시 복습해야 하는 문제는 오답 체크를 켜고, 오답 모아보기로 체크한 문제만 따로 볼 수 있습니다. 추가한 퀴즈 목록은 20개 단위로 페이지가 나뉩니다.</p>
 
           <h2>📊 4. 표</h2>
           <p>표는 한 페이지당 20행으로 사용할 수 있습니다. 세로줄 추가로 칸을 늘리고, 셀을 더블클릭해서 텍스트를 입력합니다. 페이지 추가, 이전, 다음 버튼으로 여러 표 페이지를 이동합니다.</p>
 
           <h2>🔐 5. 계정별 저장</h2>
-          <p>로그인한 계정별로 포스트잇, 칠판, 퀴즈가 Supabase에 저장됩니다. 표 데이터는 현재 브라우저의 로그인 사용자별 저장소에 저장됩니다.</p>
+          <p>로그인한 계정별로 포스트잇, 칠판, 퀴즈가 Supabase에 저장됩니다. 표 데이터와 퀴즈 오답 체크 상태는 현재 브라우저의 로그인 사용자별 저장소에 저장됩니다.</p>
         </article>
       </section>
     </main>

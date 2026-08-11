@@ -3,6 +3,7 @@ const SUPABASE_KEY = "sb_publishable_YCobY_XD9DTkwpt9X4ihgA_MLWUT4xI";
 const NOTE_COLORS = ["#ffe66d", "#caffbf", "#9bf6ff", "#ffd6a5", "#ffadad"];
 const SESSION_KEY = "pinrecall.supabase.session";
 const QUIZ_LIST_PAGE_SIZE = 20;
+const WRONG_QUIZ_STORAGE_PREFIX = "pinrecall.wrong-quizzes";
 const TABLE_STORAGE_PREFIX = "pinrecall.tables";
 const TABLE_ROWS_PER_PAGE = 20;
 const DEFAULT_TABLE_COLUMNS = 2;
@@ -19,6 +20,8 @@ let quizzes = [];
 let quizOrder = [];
 let currentQuiz = 0;
 let currentQuizListPage = 0;
+let wrongQuizIds = new Set();
+let wrongOnlyMode = false;
 let tableData = createDefaultTableData();
 let currentTablePageIndex = 0;
 let dragging = null;
@@ -50,6 +53,8 @@ const answerInput = document.querySelector("#answer-input");
 const quizQuestion = document.querySelector("#quiz-question");
 const quizAnswer = document.querySelector("#quiz-answer");
 const quizCount = document.querySelector("#quiz-count");
+const wrongQuizCheckbox = document.querySelector("#wrong-quiz-checkbox");
+const wrongOnlyButton = document.querySelector("#wrong-only-btn");
 const quizList = document.querySelector("#quiz-list");
 const quizPagination = document.querySelector("#quiz-pagination");
 const quizPageStatus = document.querySelector("#quiz-page-status");
@@ -90,6 +95,8 @@ function bindEvents() {
   quizForm.addEventListener("submit", addQuiz);
   document.querySelector("#shuffle-btn").addEventListener("click", shuffleQuiz);
   document.querySelector("#show-answer-btn").addEventListener("click", () => quizAnswer.classList.toggle("hidden"));
+  wrongQuizCheckbox.addEventListener("change", toggleWrongQuiz);
+  wrongOnlyButton.addEventListener("click", toggleWrongOnlyMode);
   document.querySelector("#prev-btn").addEventListener("click", prevQuiz);
   document.querySelector("#next-btn").addEventListener("click", nextQuiz);
   prevQuizPageButton.addEventListener("click", () => moveQuizListPage(-1));
@@ -269,6 +276,8 @@ async function loadUserData() {
     quizOrder = [];
     currentQuiz = 0;
     currentQuizListPage = 0;
+    wrongQuizIds = new Set();
+    wrongOnlyMode = false;
     tableData = createDefaultTableData();
     currentTablePageIndex = 0;
     return;
@@ -299,7 +308,9 @@ async function loadUserData() {
     notes = noteData ?? [];
     await assignNotesWithoutBoard();
     quizzes = quizData ?? [];
-    quizOrder = quizzes.map((_, index) => index);
+    wrongQuizIds = readWrongQuizIds();
+    cleanupWrongQuizIds();
+    quizOrder = activeQuizIndexes();
     currentQuiz = 0;
     currentQuizListPage = 0;
     normalizeTableData();
@@ -316,6 +327,8 @@ async function loadUserData() {
     quizOrder = [];
     currentQuiz = 0;
     currentQuizListPage = 0;
+    wrongQuizIds = new Set();
+    wrongOnlyMode = false;
     tableData = createDefaultTableData();
     currentTablePageIndex = 0;
   }
@@ -491,6 +504,8 @@ function logout() {
   quizOrder = [];
   currentQuiz = 0;
   currentQuizListPage = 0;
+  wrongQuizIds = new Set();
+  wrongOnlyMode = false;
   tableData = createDefaultTableData();
   currentTablePageIndex = 0;
   renderNav();
@@ -969,7 +984,8 @@ async function addQuiz(event) {
     });
 
     quizzes.push(data[0]);
-    quizOrder = quizzes.map((_, index) => index);
+    wrongOnlyMode = false;
+    quizOrder = activeQuizIndexes();
     currentQuiz = quizOrder.length - 1;
     currentQuizListPage = quizListPageCount() - 1;
     questionInput.value = "";
@@ -985,12 +1001,14 @@ function renderQuiz() {
   clampQuizListPage();
 
   const start = currentQuizListPage * QUIZ_LIST_PAGE_SIZE;
-  const visibleQuizzes = quizzes.slice(start, start + QUIZ_LIST_PAGE_SIZE);
+  const visibleQuizzes = visibleQuizList().slice(start, start + QUIZ_LIST_PAGE_SIZE);
 
   visibleQuizzes.forEach((quiz) => {
     const item = document.createElement("li");
+    const isWrong = wrongQuizIds.has(String(quiz.id));
     item.innerHTML = `
       <span><strong>${escapeHtml(quiz.question)}</strong> - ${escapeHtml(quiz.answer)}</span>
+      ${isWrong ? '<span class="wrong-badge">오답</span>' : ""}
       <button type="button">삭제</button>
     `;
     item.querySelector("button").addEventListener("click", () => deleteQuiz(quiz.id));
@@ -1005,7 +1023,9 @@ async function deleteQuiz(id) {
   try {
     await restRequest(`/quiz_cards?id=eq.${id}`, { method: "DELETE" });
     quizzes = quizzes.filter((quiz) => quiz.id !== id);
-    quizOrder = quizzes.map((_, index) => index);
+    wrongQuizIds.delete(String(id));
+    saveWrongQuizIds();
+    quizOrder = activeQuizIndexes();
     currentQuiz = 0;
     clampQuizListPage();
     renderQuiz();
@@ -1015,7 +1035,7 @@ async function deleteQuiz(id) {
 }
 
 function quizListPageCount() {
-  return Math.max(Math.ceil(quizzes.length / QUIZ_LIST_PAGE_SIZE), 1);
+  return Math.max(Math.ceil(visibleQuizList().length / QUIZ_LIST_PAGE_SIZE), 1);
 }
 
 function clampQuizListPage() {
@@ -1024,7 +1044,7 @@ function clampQuizListPage() {
 
 function renderQuizPagination() {
   const pageCount = quizListPageCount();
-  const hasMultiplePages = quizzes.length > QUIZ_LIST_PAGE_SIZE;
+  const hasMultiplePages = visibleQuizList().length > QUIZ_LIST_PAGE_SIZE;
   quizPagination.classList.toggle("hidden", !hasMultiplePages);
   quizPageStatus.textContent = `${currentQuizListPage + 1} / ${pageCount}`;
   prevQuizPageButton.disabled = currentQuizListPage === 0;
@@ -1036,6 +1056,92 @@ function moveQuizListPage(direction) {
   renderQuiz();
 }
 
+function wrongQuizStorageKey() {
+  return `${WRONG_QUIZ_STORAGE_PREFIX}.${session?.user?.id ?? "guest"}`;
+}
+
+function readWrongQuizIds() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(wrongQuizStorageKey()));
+    return new Set(Array.isArray(stored) ? stored.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveWrongQuizIds() {
+  if (!session) return;
+  localStorage.setItem(wrongQuizStorageKey(), JSON.stringify([...wrongQuizIds]));
+}
+
+function cleanupWrongQuizIds() {
+  const quizIds = new Set(quizzes.map((quiz) => String(quiz.id)));
+  const nextWrongQuizIds = new Set([...wrongQuizIds].filter((id) => quizIds.has(id)));
+  if (nextWrongQuizIds.size !== wrongQuizIds.size) {
+    wrongQuizIds = nextWrongQuizIds;
+    saveWrongQuizIds();
+  }
+}
+
+function visibleQuizList() {
+  if (!wrongOnlyMode) return quizzes;
+  return quizzes.filter((quiz) => wrongQuizIds.has(String(quiz.id)));
+}
+
+function activeQuizIndexes() {
+  return quizzes
+    .map((quiz, index) => ({ quiz, index }))
+    .filter(({ quiz }) => !wrongOnlyMode || wrongQuizIds.has(String(quiz.id)))
+    .map(({ index }) => index);
+}
+
+function currentQuizItem() {
+  const quizIndex = quizOrder[currentQuiz];
+  return typeof quizIndex === "number" ? quizzes[quizIndex] : null;
+}
+
+function syncQuizOrder() {
+  quizOrder = activeQuizIndexes();
+  currentQuiz = clamp(currentQuiz, 0, Math.max(quizOrder.length - 1, 0));
+}
+
+function toggleWrongQuiz(event) {
+  const quiz = currentQuizItem();
+  if (!quiz) {
+    event.target.checked = false;
+    return;
+  }
+
+  const quizId = String(quiz.id);
+  if (event.target.checked) {
+    wrongQuizIds.add(quizId);
+  } else {
+    wrongQuizIds.delete(quizId);
+  }
+  saveWrongQuizIds();
+
+  if (wrongOnlyMode && !event.target.checked) {
+    syncQuizOrder();
+  }
+  renderQuiz();
+}
+
+function toggleWrongOnlyMode() {
+  wrongOnlyMode = !wrongOnlyMode;
+  currentQuiz = 0;
+  currentQuizListPage = 0;
+  syncQuizOrder();
+  renderQuiz();
+}
+
+function renderWrongControls(quiz) {
+  wrongQuizCheckbox.disabled = !quiz;
+  wrongQuizCheckbox.checked = quiz ? wrongQuizIds.has(String(quiz.id)) : false;
+  wrongOnlyButton.classList.toggle("active-filter", wrongOnlyMode);
+  wrongOnlyButton.setAttribute("aria-pressed", String(wrongOnlyMode));
+  wrongOnlyButton.textContent = wrongOnlyMode ? "전체 보기" : "오답 모아보기";
+}
+
 function showCurrentQuiz() {
   if (!quizzes.length) {
     quizCount.textContent = "0 / 0";
@@ -1043,18 +1149,32 @@ function showCurrentQuiz() {
     quizQuestion.classList.add("empty-question");
     quizAnswer.textContent = "";
     quizAnswer.classList.add("hidden");
+    renderWrongControls(null);
     return;
   }
 
-  const quiz = quizzes[quizOrder[currentQuiz]];
-  quizCount.textContent = `${currentQuiz + 1} / ${quizzes.length}`;
+  currentQuiz = clamp(currentQuiz, 0, Math.max(quizOrder.length - 1, 0));
+  if (!quizOrder.length) {
+    quizCount.textContent = "0 / 0";
+    quizQuestion.textContent = "오답 체크한 문제가 없습니다.";
+    quizQuestion.classList.add("empty-question");
+    quizAnswer.textContent = "";
+    quizAnswer.classList.add("hidden");
+    renderWrongControls(null);
+    return;
+  }
+
+  const quiz = currentQuizItem();
+  quizCount.textContent = `${currentQuiz + 1} / ${quizOrder.length}`;
   quizQuestion.textContent = quiz.question;
   quizQuestion.classList.remove("empty-question");
   quizAnswer.textContent = quiz.answer;
   quizAnswer.classList.add("hidden");
+  renderWrongControls(quiz);
 }
 
 function shuffleQuiz() {
+  if (!quizOrder.length) return;
   quizOrder = quizOrder
     .map((value) => ({ value, sort: Math.random() }))
     .sort((a, b) => a.sort - b.sort)
@@ -1064,14 +1184,14 @@ function shuffleQuiz() {
 }
 
 function prevQuiz() {
-  if (!quizzes.length) return;
-  currentQuiz = (currentQuiz - 1 + quizzes.length) % quizzes.length;
+  if (!quizOrder.length) return;
+  currentQuiz = (currentQuiz - 1 + quizOrder.length) % quizOrder.length;
   showCurrentQuiz();
 }
 
 function nextQuiz() {
-  if (!quizzes.length) return;
-  currentQuiz = (currentQuiz + 1) % quizzes.length;
+  if (!quizOrder.length) return;
+  currentQuiz = (currentQuiz + 1) % quizOrder.length;
   showCurrentQuiz();
 }
 
